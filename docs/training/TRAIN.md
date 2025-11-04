@@ -143,6 +143,117 @@ You are encouraged to adjust any of these hyperparameters to fit your GPU budget
 | `sharding_strategy`                    | `HYBRID_SHARD`         | FSDP sharding mode.                                    |
 | `num_shard`                            | `8`                    | Parameter shards per rank in HYBRID mode.              |
 
+## Checkpoint and Resume config
+
+Understanding checkpoint loading is critical for successful training. BAGEL supports two checkpoint formats and multiple resume modes.
+
+### Checkpoint Formats
+
+| Format | Detection | Location |
+| ------ | --------- | -------- |
+| **HuggingFace** | Contains `config.json`, `llm_config.json`, `vit_config.json`, `ae.safetensors` | Official BAGEL releases (e.g., BAGEL-7B-MoT) |
+| **Sharded** | Contains `model/` directory with FSDP sharded states | Checkpoints saved during training |
+
+### Resume Arguments
+
+| Argument | Default | Description |
+| -------- | ------- | ----------- |
+| `finetune_from_hf` | `False` | **Load model structure from HuggingFace format.** When `True`, loads configs from `model_path` instead of component paths (`llm_path`, `vit_path`, `vae_path`). **Required when finetuning from BAGEL-7B-MoT or similar pretrained models.** |
+| `resume_from` | `None` | **Explicit checkpoint path to resume from.** Can be either HuggingFace format or sharded checkpoint. Overrides `auto_resume`. |
+| `resume_model_only` | `False` | **Load only model weights, reset training state.** When `True`: (1) Loads model weights from checkpoint, (2) Resets `train_step` to 0, (3) Ignores optimizer/scheduler states. **Use this for finetuning from pretrained models.** |
+| `auto_resume` | `False` | **Automatically find and resume from latest checkpoint** in `checkpoint_dir`. If found, loads full training state (model + optimizer + scheduler + step). If not found, falls back to `resume_from`. |
+| `finetune_from_ema` | `False` | **Load EMA weights instead of regular weights** when `resume_model_only=True`. EMA (Exponential Moving Average) weights are often smoother and better for inference, but regular weights may be better for continued training. |
+
+### Common Training Scenarios
+
+#### 1. Finetuning from Pretrained BAGEL (e.g., BAGEL-7B-MoT)
+
+**Use case:** Start training from official pretrained model, beginning at step 0.
+
+```bash
+torchrun ... train/pretrain_unified_navit.py \
+  --model_path /path/to/BAGEL-7B-MoT \
+  --finetune_from_hf True \
+  --resume_from /path/to/BAGEL-7B-MoT \
+  --resume_model_only True \
+  --finetune_from_ema False
+```
+
+**What happens:**
+- ✅ Loads model configs from `model_path/llm_config.json`, `vit_config.json`
+- ✅ Loads pretrained weights from `resume_from` (HuggingFace format)
+- ✅ Starts training from step 0 with fresh optimizer
+- ✅ Component paths (`llm_path`, `vit_path`, `vae_path`) are ignored for loading
+
+#### 2. Continuing Training from Checkpoint
+
+**Use case:** Resume training after interruption, continuing from previous step.
+
+```bash
+torchrun ... train/pretrain_unified_navit.py \
+  --model_path /path/to/BAGEL-7B-MoT \
+  --finetune_from_hf True \
+  --checkpoint_dir /path/to/checkpoints \
+  --auto_resume True
+```
+
+**What happens:**
+- ✅ Finds latest checkpoint in `checkpoint_dir` (e.g., `0000010000/`)
+- ✅ Loads model + optimizer + scheduler + training step
+- ✅ Continues from step 10000 (not step 0)
+- ✅ Preserves full training state
+
+#### 3. Pretraining from Scratch
+
+**Use case:** Train new model from random initialization.
+
+```bash
+torchrun ... train/pretrain_unified_navit.py \
+  --llm_path hf/Qwen2.5-0.5B-Instruct \
+  --vae_path flux/vae/ae.safetensors \
+  --vit_path hf/siglip-so400m-14-980-flash-attn2-navit \
+  --finetune_from_hf False
+```
+
+**What happens:**
+- ✅ Loads LLM from `llm_path` using HuggingFace transformers
+- ✅ Loads ViT from `vit_path` using HuggingFace transformers
+- ✅ Loads VAE from `vae_path` (safetensors file)
+- ✅ Initializes connector layers randomly
+- ✅ Starts from step 0
+
+### Resume Logic Flow
+
+The training script follows this decision tree:
+
+```
+1. Check finetune_from_hf
+   ├─ True:  Load configs from model_path/{llm,vit}_config.json
+   └─ False: Load configs from llm_path, vit_path (HuggingFace transformers)
+
+2. Check auto_resume
+   ├─ True:  Look for latest checkpoint in checkpoint_dir
+   │         ├─ Found:     resume_from = latest_ckpt, resume_model_only = False
+   │         └─ Not found: Use resume_from arg, resume_model_only arg
+   └─ False: Use resume_from arg, resume_model_only arg
+
+3. Load checkpoint (if resume_from is set)
+   ├─ Detect format (HuggingFace vs Sharded)
+   ├─ Load model weights (before or after FSDP wrapping)
+   └─ Load optimizer/scheduler (only if resume_model_only=False)
+
+4. Initialize training state
+   ├─ resume_model_only=True:  train_step = 0
+   └─ resume_model_only=False: train_step = loaded_step
+```
+
+### Important Notes
+
+- **`max_latent_size` must match checkpoint:** When finetuning BAGEL, always set `max_latent_size=64` to match pretrained weights. Mismatch causes out-of-bounds errors.
+- **HuggingFace format is read-only for components:** When `finetune_from_hf=True`, the script creates model structure from configs but doesn't load component weights from `llm_path`/`vit_path`. All weights come from `resume_from`.
+- **EMA weights vs regular weights:** EMA weights are typically used for inference/evaluation. For continued training, regular weights (`finetune_from_ema=False`) are recommended.
+- **Sharded checkpoints save memory:** During training, checkpoints are saved in FSDP sharded format by default (`use_sharded_checkpoint=True`) to prevent OOM errors.
+
 **Distributed‑launch environment variables**
 
 | Var                           | Meaning                           |
@@ -166,3 +277,9 @@ You are encouraged to adjust any of these hyperparameters to fit your GPU budget
 | `wandb_resume`   | `allow`               | Resumption policy if an existing run ID is detected. |
 
 > **Tip**  Export `WANDB_API_KEY` before launching if you want online dashboards.
+
+---
+
+## Troubleshooting
+
+If you encounter errors during training setup or execution, see the [**Troubleshooting Guide**](./TROUBLESHOOTING.md) for common issues and solutions.

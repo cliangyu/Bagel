@@ -10,9 +10,11 @@ Comprehensive documentation for the BAGEL multimodal foundation model.
 
 ### 🏋️ Training
 - [TRAIN.md](training/TRAIN.md) - Training guide and configuration
+- **[TROUBLESHOOTING.md](training/TROUBLESHOOTING.md)** - **Common training issues and solutions** 🔧 NEW
 - [CHECKPOINT_CONVERSION.md](training/CHECKPOINT_CONVERSION.md) - Converting between checkpoint formats
 - [CHECKPOINT_CONVERSION_TRAIN.md](training/CHECKPOINT_CONVERSION_TRAIN.md) - Training-specific checkpoint details
 - [DIFFUSION_FORCING_GUIDE.md](training/DIFFUSION_FORCING_GUIDE.md) - Diffusion forcing techniques
+- [RESUME_SCENARIOS.md](training/RESUME_SCENARIOS.md) - Resume training scenarios
 
 ### 📊 Evaluation
 - [EVAL.md](evaluation/EVAL.md) - Evaluation benchmarks and metrics
@@ -31,6 +33,7 @@ Comprehensive documentation for the BAGEL multimodal foundation model.
 
 ### 📁 Data
 - [DATASET_TYPES_REFERENCE.md](data/DATASET_TYPES_REFERENCE.md) - Dataset types and formats
+- **[INTERLEAVING_DATA_FORMAT.md](data/INTERLEAVING_DATA_FORMAT.md)** - **Data format for automatic interleaved sequence generation** ⭐ NEW
 
 ## Contributing
 
